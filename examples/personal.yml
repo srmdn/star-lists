@@ -1,0 +1,257 @@
+# A real-world taxonomy: 206 starred repos in 12 lists.
+# Copy this file to categories.yml and replace the repos with your own.
+
+lists:
+  - name: AI coding agents
+    description: Coding agents, harnesses, and agent orchestration.
+    repos:
+      - affaan-m/ECC
+      - agentsmill/age-of-agents
+      - anomalyco/opencode
+      - anthropics/claude-code
+      - block/buzz
+      - code-yeongyu/oh-my-openagent
+      - codecoradev/uteke
+      - deepseek-ai/deepseek-harness
+      - donvito/codex-astra-luna-orchestrator
+      - eliautobot/my-virtual-office
+      - eneskirca/nodeterm
+      - getpaseo/paseo
+      - irons163/agent-farm
+      - kunchenguid/firstmate
+      - NousResearch/hermes-agent
+      - openai/codex
+      - openclaw/openclaw
+      - pingdotgg/t3code
+      - Twigpine/openclaude
+      - Twigpine/zero
+      - ultraworkers/claw-code
+      - vercel/eve
+
+  - name: Agent skills & prompts
+    description: Skills, rules, prompts, and methodology for coding agents.
+    repos:
+      - addyosmani/agent-skills
+      - anthropics/skills
+      - BehiSecc/awesome-claude-skills
+      - BehiSecc/VibeSec-Skill
+      - cloudflare/security-audit-skill
+      - coreyhaines31/marketingskills
+      - elayadesign/ai-design-skills
+      - elayadesign/redesign-skill
+      - f/prompts.chat
+      - hardikpandya/stop-slop
+      - Jeffallan/claude-skills
+      - JuliusBrussee/caveman
+      - Kappaemme-git/codex-first-customer-finder-skill
+      - Leonxlnx/taste-skill
+      - mattpocock/skills
+      - miqdadbadjuber/anti-slop
+      - Nutlope/hallmark
+      - obra/superpowers
+      - openai/skills
+      - pbakaus/impeccable
+      - samber/cc-skills-golang
+      - tomdwipo/claude-soul
+      - WordPress/agent-skills
+      - wpgaurav/generateblocks-skills
+      - YouMind-OpenLab/awesome-gpt-image-2
+
+  - name: LLM infra & models
+    description: Gateways, routers, local inference, evals, and usage tracking.
+    repos:
+      - aiedwardyi/claude-usage-monitor
+      - baidu/Unlimited-OCR
+      - benttega/ovo-local-llm
+      - BerriAI/litellm
+      - decolua/9router
+      - duolahypercho/codex-router
+      - jmaczan/tiny-vllm
+      - junhoyeo/tokscale
+      - liustack/modlens
+      - Neywa-Labs/mlx-vlm
+      - resemble-ai/chatterbox
+      - router-for-me/CLIProxyAPI
+      - rtk-ai/rtk
+      - steipete/CodexBar
+      - sybil-solutions/local-studio
+      - Tiger3807861189/GLM-5.3-Flash-J-Space-Capability-Realization-Report
+
+  - name: Design & frontend
+    description: Design systems, UI libraries, 3D, and frontend craft.
+    repos:
+      - bendc/frontend-guidelines
+      - bergside/design-md-chrome
+      - bilawalsidhu/gods-eye-view
+      - google-labs-code/design.md
+      - heroui-inc/heroui
+      - img2threejs/img2threejs
+      - kunchenguid/lavish-axi
+      - lnkiai/m3e-canvas
+      - MengTo/complete-shelf
+      - MengTo/threeui
+      - mintdotgg/bookshelf
+      - nexu-io/open-design
+      - 
+      - thebuggeddev/promise-wall
+      - TheMattBerman/landing-page-factory
+      - Vincentwei1021/mg-styles-15
+      - VoltAgent/awesome-claude-design
+      - VoltAgent/awesome-design-md
+
+  - name: Media & video
+    description: Screen recording, video editing, clipping, and audio.
+    repos:
+      - buildwithhanif/hyperframe-pro
+      - CapSoftware/Cap
+      - fayazara/Screendrop
+      - heygen-com/hyperframes
+      - keycastr/keycastr
+      - lemomo-ai/lemo-opuscar
+      - Leonxlnx/cinetic
+      - mutonby/openshorts
+      - nexu-io/openmotion
+      - nmbrthirteen/podcli
+      - obsproject/obs-studio
+      - sipamungkas/squeezebatch-mac
+      - 
+      - truelockmc/streambert
+      - webadderallorg/Recordly
+      - yihui-dev/awesome-opus5-5-videos
+
+  - name: Quran & Islamic
+    description: Quran, tajweed, hifz, and Islamic tooling.
+    repos:
+      - mgilank/Quran-Tahfiz-Tracker
+      - quran-lab/tajweedformer-web
+      - quran-ws/quran-engine
+      - quran-ws/qurantech-skill
+      - quran/quran.com-frontend-next
+      - srmdn/hifzlink
+      - 
+      - srmdn/quran-tracker
+
+  - name: Self-hosted & infra
+    description: Homelab, servers, mail, storage, and networking.
+    repos:
+      - aaPanel/aaPanel
+      - abilfida/OmniDrive
+      - ardli-firman/sha-print
+      - Billionmail/BillionMail
+      - ellite/Wallos
+      - kantorge/yaffa
+      - masonr/yet-another-bench-script
+      - nextcloud/server
+      - nimbusdotstorage/Nimbus
+      - ovexro/dockpanel
+      - PDFCraftTool/pdfcraft
+      - permissionlesstech/bitchat
+      - Pouzor/homelable
+      - rahmanef63/control-room
+      - sethcottle/littlelink
+      - Shelf-nu/shelf.nu
+      - sipamungkas/subtrack
+      - srmdn/maild
+      - srmdn/plink
+      - stalwartlabs/stalwart
+      - Stirling-Tools/Stirling-PDF
+      - tailscale/tailscale
+      - usesend/useSend
+      - usmannasir/cyberpanel
+      - vas3k/TaxHacker
+      - yourselfhosted/slash
+
+  - name: Dev tools
+    description: CLI utilities, editors, and developer workflow.
+    repos:
+      - alfianyusufabdullah/google-map-scrapping
+      - anomalyco/opentui
+      - aristocratos/btop
+      - Automattic/pressship
+      - badges/shields
+      - donlon/cloudflare-error-page
+      - dwindiramadhana/dwcleaner
+      - floci-io/floci
+      - golang/go
+      - iOfficeAI/OfficeCLI
+      - iterate-ch/cyberduck
+      - jetorbitdev/cleanbro
+      - jetorbitdev/docbro
+      - jetorbitdev/sheetbro
+      - khmuhtadin/foxtation
+      - kunchenguid/no-mistakes
+      - langchain-ai/openwiki
+      - opengeos/GeoLibre
+      - pop-os/pop
+      - sinelaw/fresh
+      - srmdn/go-linkchecker
+      - taahamahdi/i18n-ai-translate
+      - tobi/disktree
+      - torvalds/linux
+      - tw93/Mole
+      - tw93/Pake
+      - vlang/vinix
+      - wichaksono/wp-snippet
+      - Younesfdj/gitfut
+      - zed-industries/zed
+
+  - name: Security & OSINT
+    description: Security research, secrets, and open-source intelligence.
+    repos:
+      - bitwarden/clients
+      - dstotijn/hetty
+      - getsops/sops
+      - Infisical/agent-vault
+      - koala73/worldmonitor
+      - mitmproxy/mitmproxy
+      - morluto/rea
+      - openai/php2shell-checker
+      - reddelexc/hackerone-reports
+      - sherlock-project/sherlock
+      - soxoj/maigret
+      - vet-run/vet
+      - wireshark/wireshark
+      - wpscanner/wpsec-cli
+
+  - name: Knowledge & writing
+    description: Notes, knowledge bases, docs, and publishing.
+    repos:
+      - deepkn/silverbullet-graphview
+      - jackyzha0/quartz
+      - kaqfa/astro-obsidian
+      - logseq/logseq
+      - selcux/silverbullet-atlas
+      - silverbulletmd/silverbullet
+      - siyuan-note/siyuan
+      - vuejs/vitepress
+
+  - name: Web, CMS & commerce
+    description: CMS, WordPress, commerce, CRM, and business apps.
+    repos:
+      - adlnfkhrzmn/sigap-app
+      - aryadwiputra/point-of-sales
+      - codiume/orbit
+      - emdash-cms/emdash
+      - gx1org/openpasar
+      - jipraks/kasirgratisan
+      - pertadima/MoedahPos
+      - piratuks/invoice-builder
+      - srmdn/foliocms
+      - tngoman/Store-POS
+      - twentyhq/twenty
+      - Vondereich/VonCMS
+      - WordPress/WordPress
+      - x402-foundation/x402
+
+  - name: Learning & education
+    description: Courses, books, LMS, and study material.
+    repos:
+      - bobbyiliev/101-linux-commands
+      - carlvellotti/claude-code-everyone-course
+      - econocollection/A-Very-Short-Introduction
+      - Gego-K12/gegok12
+      - GibbonEdu/core
+      - LearnPress/learnpress
+      - openedx/openedx-platform
+      - patchy631/ai-engineering-hub
+      - seanprashad/leetcode-patterns
