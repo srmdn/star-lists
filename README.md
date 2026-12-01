@@ -65,6 +65,21 @@ A repository may appear in more than one list. Every repo must already be starre
 `categories.yml` is the default. `categories.yaml` is used if the `.yml` file is
 missing. Use `--config PATH` before or after the subcommand for anything else.
 
+## Quick start
+
+After install and auth, only one command changes anything. `check` and `plan` are
+optional read-only previews.
+
+```bash
+cp categories.example.yml categories.yml   # skip if already done
+star-lists check                            # optional: validate against your stars
+star-lists plan                             # optional: see the diff
+star-lists apply                            # create lists and assign repositories
+```
+
+`apply` asks before mutating. Use `--yes` for scripts. Re-running is safe:
+unchanged repositories are skipped.
+
 ## Commands
 
 ```bash
@@ -82,6 +97,47 @@ skipped.
 
 Exit codes: `0` success, `1` config or partial failure, `2` environment, API, or
 usage failure.
+
+## Try it safely
+
+Use a throwaway list and a config outside the repository, so your real taxonomy is
+untouched. Replace the two example repositories with repos you have starred. The
+commands below use `/tmp`; on Windows, use any path outside the repository.
+
+```bash
+cat > /tmp/categories.test.yml <<'YAML'
+lists:
+  - name: ZZ test
+    description: Temporary list for trying star-lists.
+    repos:
+      - REPLACE/ME
+      - REPLACE/ME-TOO
+YAML
+
+star-lists plan --config /tmp/categories.test.yml
+star-lists apply --config /tmp/categories.test.yml
+```
+
+`plan` should report one list to create and two repositories to update. This is an
+excerpt; the real output also lists unassigned stars and per-repo changes.
+
+```
+Lists to create:              1
+  + ZZ test
+Repositories to update:       2
+Memberships:                  +2 / -0  (removals need --prune)
+...
+```
+
+If `ZZ test` already exists from an earlier attempt, expect 0 lists to create.
+
+After `apply`, the list appears on `https://github.com/USERNAME?tab=stars`. Run
+`plan` again: the counts should all be 0. The list is public by default; add
+`--private` to `apply` if you would rather keep it off your profile while testing.
+Delete the list from the GitHub UI when you are done.
+
+Do not use `--prune` with a config that names an existing list but contains only
+some of its repositories: the missing ones would be removed.
 
 ## What `apply` changes
 
