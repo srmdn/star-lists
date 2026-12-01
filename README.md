@@ -7,7 +7,8 @@ right lists is slow, and the result lives only in your account: you cannot revie
 diff it, or reuse it. `star-lists` reads a YAML file you own, checks it against your
 stars, shows you a diff, and applies it through the GitHub API.
 
-No AI. No guessing. Your taxonomy is the source of truth.
+No model calls, no API keys. Your categories are the config, and the same file
+always produces the same lists.
 
 ## Requirements
 
@@ -104,6 +105,9 @@ warning; `check` fails on them, `apply` does not.
 
 The tool reads every starred repository, including private ones, because that is
 what the GitHub API returns to you.
+
+No model provider is involved. Repository data goes only to the GitHub API you
+are already authenticated against.
 
 - Private repositories added to a public list stay hidden from people who cannot
   read the repository. GitHub enforces that; the list page does not render them.
