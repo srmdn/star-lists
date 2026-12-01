@@ -1,0 +1,15 @@
+# Copy this file to categories.yml and replace the examples with your own repos.
+# Every entry becomes a GitHub List. A repository may appear in several lists.
+
+lists:
+  - name: AI coding agents
+    description: Coding agents, harnesses, and orchestration.
+    repos:
+      - anthropics/claude-code
+      - anomalyco/opencode
+
+  - name: Self-hosted
+    description: Tools I run on my own server.
+    repos:
+      - nextcloud/server
+      - tailscale/tailscale
