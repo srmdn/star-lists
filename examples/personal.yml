@@ -1,4 +1,4 @@
-# A real-world taxonomy: 206 starred repos in 12 lists.
+# A real-world taxonomy: 203 public starred repos in 12 lists.
 # Copy this file to categories.yml and replace the repos with your own.
 
 lists:
@@ -92,7 +92,6 @@ lists:
       - MengTo/threeui
       - mintdotgg/bookshelf
       - nexu-io/open-design
-      - 
       - thebuggeddev/promise-wall
       - TheMattBerman/landing-page-factory
       - Vincentwei1021/mg-styles-15
@@ -114,7 +113,6 @@ lists:
       - nmbrthirteen/podcli
       - obsproject/obs-studio
       - sipamungkas/squeezebatch-mac
-      - 
       - truelockmc/streambert
       - webadderallorg/Recordly
       - yihui-dev/awesome-opus5-5-videos
@@ -128,7 +126,6 @@ lists:
       - quran-ws/qurantech-skill
       - quran/quran.com-frontend-next
       - srmdn/hifzlink
-      - 
       - srmdn/quran-tracker
 
   - name: Self-hosted & infra
