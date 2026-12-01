@@ -15,15 +15,16 @@ try:
 except ImportError:  # pragma: no cover - handled at runtime
     sys.exit(
         "Missing dependency: PyYAML\n"
-        "Install with: pipx install pyyaml  (or: uv run --with pyyaml ...)"
+        "Install with: python3 -m pip install pyyaml"
     )
 
 MUTATION_DELAY = 0.85  # GitHub allows ~80 content-generating requests per minute.
+GH_TIMEOUT = 90
 
 CREATE_LIST = """
 mutation($name: String!, $description: String, $private: Boolean!) {
   createUserList(input: {name: $name, description: $description, isPrivate: $private}) {
-    list { id name slug }
+    list { id name }
   }
 }
 """
@@ -54,7 +55,7 @@ query($cursor: String) {
   viewer {
     lists(first: 100, after: $cursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { id name slug description isPrivate }
+      nodes { id name }
     }
   }
 }
@@ -67,12 +68,35 @@ class Failure(RuntimeError):
 
 def run(cmd, stdin=None):
     try:
-        proc = subprocess.run(cmd, input=stdin, capture_output=True, text=True)
+        proc = subprocess.run(
+            cmd, input=stdin, capture_output=True, text=True, timeout=GH_TIMEOUT
+        )
     except FileNotFoundError:
         raise Failure("GitHub CLI not found. Install gh: https://cli.github.com")
+    except subprocess.TimeoutExpired:
+        raise Failure(f"command timed out after {GH_TIMEOUT}s: {' '.join(cmd[:3])}")
     if proc.returncode != 0:
         raise Failure(proc.stderr.strip() or f"{cmd[0]} failed")
     return proc.stdout
+
+
+def is_transient(message):
+    message = message.lower()
+    return any(
+        token in message
+        for token in (
+            "timeout",
+            "timed out",
+            "eof",
+            "temporarily",
+            "connection reset",
+            "connection refused",
+            "broken pipe",
+            "tls handshake",
+            "rate limit",
+            "429",
+        )
+    )
 
 
 def graphql(query, variables=None, retries=5):
@@ -83,47 +107,43 @@ def graphql(query, variables=None, retries=5):
             out = run(["gh", "api", "graphql", "--input", "-"], stdin=payload)
         except Failure as exc:
             last = str(exc)
-            if "required scopes" in last or "NOT_FOUND" in last:
-                break
-            if any(
-                token in last.lower()
-                for token in (
-                    "timeout",
-                    "timed out",
-                    "eof",
-                    "temporarily",
-                    "connection reset",
-                    "connection refused",
-                    "broken pipe",
-                    "tls handshake",
-                )
-            ):
+            if is_transient(last):
                 time.sleep(10 * (attempt + 1))
                 continue
             break
-        data = json.loads(out)
+        try:
+            data = json.loads(out)
+        except json.JSONDecodeError:
+            raise Failure(f"unexpected response from gh: {out[:200]}")
         if data.get("errors"):
             message = json.dumps(data["errors"])
-            if "secondary rate limit" in message.lower():
+            if "secondary rate limit" in message.lower() or "rate limit" in message.lower():
                 time.sleep(30 * (attempt + 1))
                 last = message
                 continue
             raise Failure(message)
         return data["data"]
-    hint = ""
-    if "required scopes" in last:
-        hint = (
+    if any(token in last.upper() for token in ("INSUFFICIENT_SCOPES", "REQUIRED SCOPES")):
+        last += (
             "\nThis command needs the `user` scope. Run:\n"
             "  gh auth refresh -h github.com -s user"
         )
-    raise Failure(f"{last}{hint}")
+    raise Failure(last or "graphql request failed")
 
 
 def fetch_stars():
-    out = run(["gh", "api", "user/starred", "--paginate", "--slurp"])
-    pages = json.loads(out)
-    repos = [repo for page in pages for repo in page]
-    return {repo["full_name"].lower(): repo for repo in repos}
+    out = run(["gh", "api", "user/starred?per_page=100", "--paginate", "-q", ".[]"])
+    repos = {}
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            repo = json.loads(line)
+        except json.JSONDecodeError:
+            raise Failure(f"unexpected star payload: {line[:120]}")
+        repos[repo["full_name"].lower()] = repo
+    return repos
 
 
 def fetch_lists():
@@ -137,16 +157,17 @@ def fetch_lists():
             item_cursor = None
             while True:
                 page = graphql(LIST_ITEMS, {"id": item["id"], "cursor": item_cursor})
-                items = page["node"]["items"]
-                members.update(node["nameWithOwner"] for node in items["nodes"])
+                node = page.get("node")
+                if not node:
+                    raise Failure(f"list disappeared while reading it: {item['name']}")
+                items = node["items"]
+                members.update(entry["nameWithOwner"] for entry in items["nodes"])
                 if not items["pageInfo"]["hasNextPage"]:
                     break
                 item_cursor = items["pageInfo"]["endCursor"]
-            result[item["name"]] = {
-                "id": item["id"],
-                "slug": item["slug"],
-                "members": members,
-            }
+            if item["name"] in result:
+                raise Failure(f"duplicate list name on GitHub: {item['name']}")
+            result[item["name"]] = {"id": item["id"], "members": members}
         if not block["pageInfo"]["hasNextPage"]:
             break
         cursor = block["pageInfo"]["endCursor"]
@@ -154,6 +175,8 @@ def fetch_lists():
 
 
 def load_config(path):
+    if not path.exists() and path == Path("categories.yml") and Path("categories.yaml").exists():
+        path = Path("categories.yaml")
     if not path.exists():
         raise Failure(f"Config not found: {path}\nCopy categories.example.yml to {path} first.")
     try:
@@ -227,79 +250,120 @@ def desired_membership(lists):
     return desired
 
 
-def build_plan(lists, stars, remote, prune):
-    remote_by_name = remote
+def check_remote_names(lists, remote):
+    """Fail loudly when config names collide with existing lists by case only."""
+    by_lower = {}
+    for name in remote:
+        by_lower.setdefault(name.lower(), []).append(name)
+    for names in by_lower.values():
+        if len(names) > 1:
+            raise Failure(
+                "duplicate list names differing only by case: " + ", ".join(sorted(names))
+            )
+    for item in lists:
+        matches = by_lower.get(item["name"].lower(), [])
+        if matches and item["name"] not in matches:
+            raise Failure(
+                f"list '{item['name']}' already exists as '{matches[0]}'; "
+                "use the exact name or rename the list on GitHub"
+            )
+
+
+def compute_changes(lists, stars, remote, prune):
+    """Build the full desired state per repository.
+
+    With --prune, memberships in lists defined by the config are removed.
+    Memberships in lists the config does not define are always preserved.
+    """
+    check_remote_names(lists, remote)
     managed = {item["name"] for item in lists}
     desired = desired_membership(lists)
 
-    creates = [item for item in lists if item["name"] not in remote_by_name]
-
     current = {}
-    for name, info in remote_by_name.items():
+    for name, info in remote.items():
         for repo in info["members"]:
             current.setdefault(repo.lower(), set()).add(name)
 
-    adds = []
-    removes = []
+    changes = []
     skipped = []
-    removable_count = 0
-    keys = set(desired) | set(current)
-    for key in sorted(keys):
+    for key in sorted(set(desired) | set(current)):
         want = desired.get(key, set())
         have = current.get(key, set())
-        missing = want - have
-        if missing:
-            if key in stars:
-                adds.append((key, sorted(missing)))
-            else:
-                skipped.append((key, sorted(missing)))
-        removable = (have - want) & managed
-        if removable:
-            removable_count += len(removable)
-            if prune:
-                removes.append((key, sorted(removable)))
+        if key not in stars:
+            if want:
+                skipped.append((key, sorted(want)))
+            continue
+        if not want and not have:
+            continue
+        target = want | (have - managed if prune else have)
+        if target != have:
+            changes.append(
+                {
+                    "repo": key,
+                    "target": target,
+                    "add": sorted(target - have),
+                    "remove": sorted(have - target),
+                }
+            )
 
+    created = [item for item in lists if item["name"] not in remote]
     return {
-        "creates": creates,
-        "adds": adds,
-        "removes": removes,
+        "creates": created,
+        "changes": changes,
         "skipped": skipped,
-        "removable_count": removable_count,
-        "managed": managed,
-        "desired": desired,
-        "current": current,
-        "unassigned": [k for k in stars if k not in desired],
+        "unassigned": [key for key in stars if key not in desired],
+        "added": sum(len(change["add"]) for change in changes),
+        "removed": sum(len(change["remove"]) for change in changes),
     }
 
 
 def print_plan(plan, prune):
-    print(f"Lists to create:   {len(plan['creates'])}")
+    print(f"Lists to create:      {len(plan['creates'])}")
     for item in plan["creates"]:
         print(f"  + {item['name']}")
-    print(f"Memberships to add:    {len(plan['adds'])}")
-    if prune:
-        print(f"Memberships to remove: {len(plan['removes'])}")
-    elif plan["removable_count"]:
-        print(
-            f"Memberships to remove: {plan['removable_count']}  "
-            "(only with --prune)"
-        )
-    else:
-        print("Memberships to remove: 0")
+    print(f"Repositories to update: {len(plan['changes'])}")
+    print(f"Memberships:            +{plan['added']} / -{plan['removed']}"
+          + ("" if prune else "  (removals need --prune)"))
     if plan["skipped"]:
-        print(f"Not starred, will skip: {len(plan['skipped'])}")
+        print(f"Not starred, skipping:  {len(plan['skipped'])}")
         for key, names in plan["skipped"]:
             print(f"  ! {key} -> {', '.join(names)}")
     if plan["unassigned"]:
         print(f"Starred but unassigned: {len(plan['unassigned'])}")
-    for key, names in plan["adds"]:
-        print(f"  + {key} -> {', '.join(names)}")
-    for key, names in plan["removes"]:
-        print(f"  - {key} <- {', '.join(names)}")
+    if plan["changes"]:
+        print()
+        for change in plan["changes"]:
+            parts = []
+            if change["add"]:
+                parts.append("+" + ", ".join(change["add"]))
+            if change["remove"]:
+                parts.append("-" + ", ".join(change["remove"]))
+            print(f"  {change['repo']}  {'  '.join(parts)}")
 
 
-def apply_plan(plan, stars, remote, private, prune, assume_yes):
-    total = len(plan["creates"]) + len(plan["adds"]) + len(plan["removes"])
+def create_lists(items, remote, private, failures):
+    for item in items:
+        try:
+            data = graphql(
+                CREATE_LIST,
+                {
+                    "name": item["name"],
+                    "description": item["description"],
+                    "private": private,
+                },
+            )
+            created = data["createUserList"]["list"]
+            remote[created["name"]] = {"id": created["id"], "members": set()}
+            print(f"created list: {created['name']}")
+        except Failure as exc:
+            failures.append((item["name"], str(exc)))
+            print(f"  ! could not create {item['name']}: {exc}")
+        time.sleep(MUTATION_DELAY)
+
+
+def apply_plan(lists, stars, remote, private, prune, assume_yes):
+    plan = compute_changes(lists, stars, remote, prune)
+    total = len(plan["creates"]) + len(plan["changes"])
     if total == 0:
         print("Already up to date.")
         return 0
@@ -315,54 +379,37 @@ def apply_plan(plan, stars, remote, private, prune, assume_yes):
             print("Aborted.")
             return 1
 
-    for item in plan["creates"]:
-        data = graphql(
-            CREATE_LIST,
-            {"name": item["name"], "description": item["description"], "private": private},
-        )
-        created = data["createUserList"]["list"]
-        remote[created["name"]] = {
-            "id": created["id"],
-            "slug": created["slug"],
-            "members": set(),
-        }
-        print(f"created list: {created['name']}")
-        time.sleep(MUTATION_DELAY)
-
-    def mutate(repo_key, list_names):
-        repo = stars.get(repo_key)
-        if repo is None:
-            raise Failure("repository is no longer starred")
-        missing = [name for name in list_names if name not in remote]
-        if missing:
-            raise Failure(f"list not available: {', '.join(missing)}")
-        ids = {remote[name]["id"] for name in list_names}
-        graphql(SET_LISTS, {"item": repo["node_id"], "lists": sorted(ids)})
-        time.sleep(MUTATION_DELAY)
+    failures = []
+    if plan["creates"]:
+        create_lists(plan["creates"], remote, private, failures)
+        # Re-read memberships after creates so the rest of the run starts from
+        # fresh state. GitHub Lists has no per-repository membership query.
+        remote = fetch_lists()
+        plan = compute_changes(lists, stars, remote, prune)
+        if plan["changes"]:
+            print(f"\nApplying {len(plan['changes'])} repository updates.")
 
     done = 0
-    failures = []
-    for key, names in plan["adds"]:
-        target = plan["current"].get(key, set()) | set(names)
+    for change in plan["changes"]:
+        key = change["repo"]
+        repo = stars.get(key)
+        if repo is None:
+            failures.append((key, "repository is no longer starred"))
+            continue
+        missing = [name for name in change["target"] if name not in remote]
+        if missing:
+            failures.append((key, f"list not available: {', '.join(missing)}"))
+            continue
+        ids = sorted(remote[name]["id"] for name in change["target"])
         try:
-            mutate(key, target)
+            graphql(SET_LISTS, {"item": repo["node_id"], "lists": ids})
         except Failure as exc:
             failures.append((key, str(exc)))
             print(f"  ! {key}: {exc}")
             continue
         done += 1
-        print(f"  [{done}/{total}] + {key}")
-
-    for key, names in plan["removes"]:
-        target = plan["current"].get(key, set()) - set(names)
-        try:
-            mutate(key, target)
-        except Failure as exc:
-            failures.append((key, str(exc)))
-            print(f"  ! {key}: {exc}")
-            continue
-        done += 1
-        print(f"  [{done}/{total}] - {key}")
+        print(f"  [{done}/{len(plan['changes'])}] {key}")
+        time.sleep(MUTATION_DELAY)
 
     print(f"\nDone. {done} repositories updated.")
     if failures:
@@ -371,13 +418,17 @@ def apply_plan(plan, stars, remote, private, prune, assume_yes):
     return 0
 
 
+def plural(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
 def cmd_check(args):
     stars = fetch_stars()
     lists, problems = normalise(load_config(args.config))
     star_problems, configured, unassigned = check_stars(lists, stars)
     problems += star_problems
     print(f"Stars:       {len(stars)}")
-    print(f"Configured:  {len(configured)} repos in {len(lists)} lists")
+    print(f"Configured:  {plural(len(configured), 'repo')} in {plural(len(lists), 'list')}")
     print(f"Unassigned:  {len(unassigned)}")
     for repo in unassigned[:20]:
         print(f"  {stars[repo.lower()]['full_name']}")
@@ -400,8 +451,7 @@ def cmd_plan(args):
             print(f"  - {problem}")
         return 1
     remote = fetch_lists()
-    plan = build_plan(lists, stars, remote, args.prune)
-    print_plan(plan, args.prune)
+    print_plan(compute_changes(lists, stars, remote, args.prune), args.prune)
     return 0
 
 
@@ -414,28 +464,38 @@ def cmd_apply(args):
             print(f"  - {problem}")
         return 1
     remote = fetch_lists()
-    plan = build_plan(lists, stars, remote, args.prune)
-    return apply_plan(plan, stars, remote, args.private, args.prune, args.yes)
+    return apply_plan(lists, stars, remote, args.private, args.prune, args.yes)
 
 
 def main(argv=None):
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--config",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="path to categories.yml (default: ./categories.yml)",
+    )
+
     parser = argparse.ArgumentParser(
         prog="star-lists",
         description="Apply a YAML taxonomy to native GitHub star Lists.",
     )
     parser.add_argument(
-        "--config", type=Path, default=Path("categories.yml"), help="path to categories.yml"
+        "--config",
+        type=Path,
+        default=Path("categories.yml"),
+        help="path to categories.yml (default: ./categories.yml)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    check = sub.add_parser("check", help="validate config against your stars")
+    check = sub.add_parser("check", parents=[common], help="validate config against your stars")
     check.set_defaults(func=cmd_check)
 
-    plan = sub.add_parser("plan", help="show what would change")
+    plan = sub.add_parser("plan", parents=[common], help="show what would change")
     plan.add_argument("--prune", action="store_true", help="also remove memberships")
     plan.set_defaults(func=cmd_plan)
 
-    apply = sub.add_parser("apply", help="create lists and assign repositories")
+    apply = sub.add_parser("apply", parents=[common], help="create lists and assign repositories")
     apply.add_argument("--prune", action="store_true", help="also remove memberships")
     apply.add_argument("--private", action="store_true", help="create private lists")
     apply.add_argument("--yes", action="store_true", help="skip confirmation")

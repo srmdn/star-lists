@@ -4,14 +4,19 @@ version = "0.1.0"
 description = "Apply a YAML taxonomy to native GitHub star Lists. No AI, no guessing."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = ["PyYAML>=6.0"]
+
+[project.urls]
+Homepage = "https://github.com/srmdn/star-lists"
+Repository = "https://github.com/srmdn/star-lists"
+Issues = "https://github.com/srmdn/star-lists/issues"
 
 [project.scripts]
 star-lists = "star_lists:main"
 
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
