@@ -111,9 +111,44 @@ class ComputeChangesTest(unittest.TestCase):
         star = stars("x")
         star["x"]["private"] = True
         plan = compute_changes(
-            lists(("A", [])), star, remote(A=["x"]), prune=True, public_only=True
+            lists(("A", ["x"])), star, remote(A=["x"]), prune=True, public_only=True
         )
+        self.assertEqual(plan["excluded_private"], [("x", ["A"])])
         self.assertEqual(plan["changes"][0]["target"], set())
+        self.assertEqual(plan["changes"][0]["remove"], ["A"])
+
+    def test_public_only_without_prune_keeps_existing_membership(self):
+        star = stars("x")
+        star["x"]["private"] = True
+        plan = compute_changes(
+            lists(("A", ["x"])), star, remote(A=["x"]), prune=False, public_only=True
+        )
+        self.assertEqual(plan["changes"], [])
+        self.assertEqual(plan["removed"], 0)
+
+    def test_public_only_skips_list_with_only_private_repos(self):
+        star = stars("x")
+        star["x"]["private"] = True
+        plan = compute_changes(
+            lists(("Secret", ["x"])), star, remote(), prune=False, public_only=True
+        )
+        self.assertEqual(plan["creates"], [])
+        self.assertEqual(plan["skipped_lists"], ["Secret"])
+
+    def test_public_only_does_not_count_excluded_as_unassigned(self):
+        star = stars("x")
+        star["x"]["private"] = True
+        plan = compute_changes(
+            lists(("A", ["x"])), star, remote(A=[]), prune=False, public_only=True
+        )
+        self.assertEqual(plan["unassigned"], [])
+
+    def test_excluded_private_uses_canonical_name(self):
+        star = {"owner/x": {"node_id": "1", "full_name": "Owner/X", "private": True}}
+        plan = compute_changes(
+            lists(("A", ["owner/x"])), star, remote(A=[]), prune=False, public_only=True
+        )
+        self.assertEqual(plan["excluded_private"], [("Owner/X", ["A"])])
 
     def test_remote_case_collision_is_config_failure(self):
         with self.assertRaises(ConfigFailure):

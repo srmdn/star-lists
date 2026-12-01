@@ -299,12 +299,15 @@ def compute_changes(lists, stars, remote, prune, public_only=False):
     check_remote_names(lists, remote)
     managed = {item["name"] for item in lists}
     desired = desired_membership(lists)
+    all_desired = set(desired)
 
     excluded_private = []
     if public_only:
         for key in sorted(desired):
             if stars.get(key, {}).get("private"):
-                excluded_private.append((key, sorted(desired.pop(key))))
+                excluded_private.append(
+                    (stars[key]["full_name"], sorted(desired.pop(key)))
+                )
 
     current = {}
     for name, info in remote.items():
@@ -333,35 +336,50 @@ def compute_changes(lists, stars, remote, prune, public_only=False):
                 }
             )
 
-    created = [item for item in lists if item["name"] not in remote]
+    creates = []
+    skipped_lists = []
+    for item in lists:
+        if item["name"] in remote:
+            continue
+        if public_only and not any(repo.lower() in desired for repo in item["repos"]):
+            skipped_lists.append(item["name"])
+        else:
+            creates.append(item)
+
     return {
-        "creates": created,
+        "creates": creates,
+        "skipped_lists": skipped_lists,
         "changes": changes,
         "skipped": skipped,
         "excluded_private": excluded_private,
-        "unassigned": [key for key in stars if key not in desired],
+        "unassigned": [key for key in stars if key not in all_desired],
         "added": sum(len(change["add"]) for change in changes),
         "removed": sum(len(change["remove"]) for change in changes),
     }
 
 
 def print_plan(plan, prune):
-    print(f"Lists to create:      {len(plan['creates'])}")
+    width = 30
+    print(f"{'Lists to create:':<{width}}{len(plan['creates'])}")
     for item in plan["creates"]:
         print(f"  + {item['name']}")
-    print(f"Repositories to update: {len(plan['changes'])}")
-    print(f"Memberships:            +{plan['added']} / -{plan['removed']}"
+    print(f"{'Repositories to update:':<{width}}{len(plan['changes'])}")
+    print(f"{'Memberships:':<{width}}+{plan['added']} / -{plan['removed']}"
           + ("" if prune else "  (removals need --prune)"))
     if plan["skipped"]:
-        print(f"Not starred, skipping:  {len(plan['skipped'])}")
+        print(f"{'Not starred, skipping:':<{width}}{len(plan['skipped'])}")
         for key, names in plan["skipped"]:
             print(f"  ! {key} -> {', '.join(names)}")
+    if plan["skipped_lists"]:
+        print(f"{'Lists skipped (private only):':<{width}}{len(plan['skipped_lists'])}")
+        for name in plan["skipped_lists"]:
+            print(f"  ! {name}")
     if plan["excluded_private"]:
-        print(f"Private, excluded:      {len(plan['excluded_private'])}")
-        for key, names in plan["excluded_private"]:
-            print(f"  ! {key} -> {', '.join(names)}")
+        print(f"{'Private, excluded:':<{width}}{len(plan['excluded_private'])}")
+        for name, lists in plan["excluded_private"]:
+            print(f"  ! {name} -> {', '.join(lists)}")
     if plan["unassigned"]:
-        print(f"Starred but unassigned: {len(plan['unassigned'])}")
+        print(f"{'Starred but unassigned:':<{width}}{len(plan['unassigned'])}")
     if plan["changes"]:
         print()
         for change in plan["changes"]:
@@ -396,7 +414,10 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=Fal
     plan = compute_changes(lists, stars, remote, prune, public_only)
     total = len(plan["creates"]) + len(plan["changes"])
     if total == 0:
-        print("Already up to date.")
+        if plan["skipped"] or plan["skipped_lists"] or plan["excluded_private"]:
+            print_plan(plan, prune)
+        else:
+            print("Already up to date.")
         return 0
 
     print_plan(plan, prune)
@@ -537,13 +558,13 @@ def main(argv=None):
 
     plan = sub.add_parser("plan", parents=[common], help="show what would change")
     plan.add_argument("--prune", action="store_true", help="also remove memberships")
-    plan.add_argument("--public-only", action="store_true", help="skip private repositories")
+    plan.add_argument("--public-only", action="store_true", help="skip private repositories (with --prune, also remove them from lists in this file)")
     plan.set_defaults(func=cmd_plan)
 
     apply = sub.add_parser("apply", parents=[common], help="create lists and assign repositories")
     apply.add_argument("--prune", action="store_true", help="also remove memberships")
     apply.add_argument("--private", action="store_true", help="create private lists")
-    apply.add_argument("--public-only", action="store_true", help="skip private repositories")
+    apply.add_argument("--public-only", action="store_true", help="skip private repositories (with --prune, also remove them from lists in this file)")
     apply.add_argument("--yes", action="store_true", help="skip confirmation")
     apply.set_defaults(func=cmd_apply)
 
