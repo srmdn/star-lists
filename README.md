@@ -12,7 +12,7 @@ always produces the same lists.
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.12+
 - [GitHub CLI](https://cli.github.com) (`gh`), authenticated
 - The `user` token scope (see below)
 

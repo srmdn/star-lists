@@ -3,9 +3,17 @@ name = "star-lists"
 version = "0.1.0"
 description = "Apply a YAML taxonomy to native GitHub star Lists. Deterministic, no model calls."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.12"
 license = "MIT"
 dependencies = ["PyYAML>=6.0"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 
 [project.urls]
 Homepage = "https://github.com/srmdn/star-lists"
