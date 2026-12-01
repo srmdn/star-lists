@@ -9,6 +9,12 @@ stars, shows you a diff, and applies it through the GitHub API.
 
 No AI. No guessing. Your taxonomy is the source of truth.
 
+## Requirements
+
+- Python 3.9+
+- [GitHub CLI](https://cli.github.com) (`gh`), authenticated
+- The `user` token scope (see below)
+
 ## Install
 
 ```bash
@@ -20,6 +26,8 @@ Or run it without installing:
 ```bash
 uvx --from git+https://github.com/srmdn/star-lists star-lists check
 ```
+
+From a clone, `python3 star_lists.py` works the same way (needs `pyyaml`).
 
 ## Authenticate
 
@@ -52,6 +60,9 @@ lists:
 
 A repository may appear in more than one list. Every repo must already be starred.
 
+`categories.yml` is the default. `categories.yaml` is used if the `.yml` file is
+missing. Use `--config PATH` before or after the subcommand for anything else.
+
 ## Commands
 
 ```bash
@@ -62,15 +73,37 @@ star-lists apply     # create missing lists and assign repositories
 
 `apply` asks for confirmation first. Use `--yes` for scripts.
 
-## What it changes
+Exit codes: `0` success, `1` config or partial failure, `2` environment or API failure.
 
-- Creates lists that are named in the file but missing on your account.
-- Adds repositories to those lists.
-- With `--prune`, removes a repository from lists that appear in this file.
-- Never touches lists that are not named in the file.
+## What `apply` changes
+
+- Creates lists named in the file that are missing on your account.
+- Sends one update per repository, merging additions and removals into a single
+  final state. A repository that moves between two lists is handled in one call.
+- Preserves memberships in lists that the file does not name.
 - Never unstars anything.
 
-Re-running is safe: unchanged memberships are skipped.
+`--prune` removes a repository from lists that appear in the file but no longer
+contain it. Without `--prune`, existing memberships are kept and only additions
+are applied.
+
+Changing a list `description` in the file does not rename or update an existing
+list. The name is the identity; rename on GitHub if needed. A name that differs
+from an existing list only by letter case is refused rather than duplicated.
+
+Repositories that are not starred are skipped with a warning; `check` fails on
+them, `apply` does not.
+
+## Safety
+
+- `check` and `plan` are read-only.
+- `apply` shows the diff and asks before mutating.
+- Removals are limited to lists defined in the file.
+- Re-running is safe: unchanged repositories are skipped.
+
+`apply` re-reads your lists after creating them, before assigning repositories.
+GitHub has no per-repository membership query, so edits made in the web UI while
+a long run is in progress can be overwritten. Avoid editing lists until it ends.
 
 ## Caveats
 
