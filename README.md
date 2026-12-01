@@ -72,7 +72,9 @@ star-lists apply     # create missing lists and assign repositories
 ```
 
 `--public-only` leaves private repositories out of `plan` and `apply`. With
-`--prune` it also removes them from the lists this file defines.
+`--prune` it also removes them from the lists this file defines. Lists whose only
+configured repositories are private are not created; they are reported as
+skipped.
 
 `apply` asks for confirmation first. Use `--yes` for scripts.
 
@@ -80,7 +82,8 @@ Exit codes: `0` success, `1` config or partial failure, `2` environment or API f
 
 ## What `apply` changes
 
-- Creates lists named in the file that are missing on your account.
+- Creates lists named in the file that are missing on your account (unless
+  `--public-only` leaves the list with no public repositories).
 - Sends one update per repository, merging additions and removals into a single
   final state. A repository that moves between two lists is handled in one call.
 - Preserves memberships in lists that the file does not name.
