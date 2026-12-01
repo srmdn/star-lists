@@ -91,8 +91,8 @@ Changing a list `description` in the file does not rename or update an existing
 list. The name is the identity; rename on GitHub if needed. A name that differs
 from an existing list only by letter case is refused rather than duplicated.
 
-Repositories that are not starred are skipped with a warning; `check` fails on
-them, `apply` does not.
+Repositories that are not starred (or were deleted upstream) are skipped with a
+warning; `check` fails on them, `apply` does not.
 
 ## Safety
 
@@ -118,6 +118,12 @@ a long run is in progress can be overwritten. Avoid editing lists until it ends.
 [`examples/personal.yml`](examples/personal.yml) is a real taxonomy: 206 starred
 repos across 12 lists, including domain-specific ones such as "Quran & Islamic".
 It is an example of range, not a default.
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests
+```
 
 ## License
 

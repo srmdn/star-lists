@@ -1,0 +1,129 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from star_lists import ConfigFailure, compute_changes, normalise
+
+
+def stars(*names):
+    return {name.lower(): {"node_id": name, "full_name": name} for name in names}
+
+
+def remote(**members):
+    return {name: {"id": name, "members": set(repos)} for name, repos in members.items()}
+
+
+def lists(*entries):
+    return [
+        {"name": name, "description": None, "repos": repos} for name, repos in entries
+    ]
+
+
+class ComputeChangesTest(unittest.TestCase):
+    def test_up_to_date(self):
+        plan = compute_changes(
+            lists(("A", ["x"])), stars("x"), remote(A=["x"]), prune=True
+        )
+        self.assertEqual(plan["changes"], [])
+
+    def test_add_one_membership(self):
+        plan = compute_changes(lists(("A", ["x"])), stars("x"), remote(A=[]), prune=False)
+        self.assertEqual(len(plan["changes"]), 1)
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], {"A"})
+        self.assertEqual(change["add"], ["A"])
+
+    def test_move_between_managed_lists_is_one_mutation(self):
+        plan = compute_changes(
+            lists(("A", ["x"]), ("B", [])),
+            stars("x"),
+            remote(A=[], B=["x"]),
+            prune=True,
+        )
+        self.assertEqual(len(plan["changes"]), 1)
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], {"A"})
+        self.assertEqual(change["add"], ["A"])
+        self.assertEqual(change["remove"], ["B"])
+
+    def test_without_prune_keeps_old_membership(self):
+        plan = compute_changes(
+            lists(("A", ["x"]), ("B", [])),
+            stars("x"),
+            remote(A=[], B=["x"]),
+            prune=False,
+        )
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], {"A", "B"})
+        self.assertEqual(change["remove"], [])
+
+    def test_prune_preserves_unmanaged_lists(self):
+        plan = compute_changes(
+            lists(("A", ["x"])), stars("x"), remote(A=[], Other=["x"]), prune=True
+        )
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], {"A", "Other"})
+        self.assertEqual(change["remove"], [])
+
+    def test_prune_to_empty_target(self):
+        plan = compute_changes(
+            lists(("A", []), ("B", [])), stars("x"), remote(A=["x"]), prune=True
+        )
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], set())
+        self.assertEqual(change["remove"], ["A"])
+
+    def test_multiple_lists_per_repo(self):
+        plan = compute_changes(
+            lists(("A", ["x"]), ("B", ["x"])), stars("x"), remote(A=["x"], B=[]), prune=False
+        )
+        change = plan["changes"][0]
+        self.assertEqual(change["target"], {"A", "B"})
+        self.assertEqual(change["add"], ["B"])
+
+    def test_unstarred_repo_is_skipped(self):
+        plan = compute_changes(lists(("A", ["x"])), stars(), remote(A=[]), prune=True)
+        self.assertEqual(plan["changes"], [])
+        self.assertEqual(plan["skipped"], [("x", ["A"])])
+
+    def test_each_repo_appears_once(self):
+        plan = compute_changes(
+            lists(("A", ["x", "y"]), ("B", ["x"])),
+            stars("x", "y"),
+            remote(A=["x"], B=["y"]),
+            prune=True,
+        )
+        repos = [change["repo"] for change in plan["changes"]]
+        self.assertEqual(len(repos), len(set(repos)))
+
+    def test_remote_case_collision_is_config_failure(self):
+        with self.assertRaises(ConfigFailure):
+            compute_changes(lists(("ai", ["x"])), stars("x"), remote(AI=[]), prune=True)
+
+
+class NormaliseTest(unittest.TestCase):
+    def test_rejects_case_insensitive_duplicate_names(self):
+        entries, problems = normalise(
+            [{"name": "AI", "repos": ["x"]}, {"name": "ai", "repos": ["y"]}]
+        )
+        self.assertEqual(len(entries), 1)
+        self.assertTrue(any("case-insensitive" in problem for problem in problems))
+
+    def test_rejects_bad_repo_strings(self):
+        _, problems = normalise(
+            [{"name": "A", "repos": ["/x", "x/", "a/b/c", "ok/repo"]}]
+        )
+        self.assertEqual(len(problems), 3)
+
+    def test_removes_duplicate_repo_in_same_list(self):
+        entries, problems = normalise(
+            [{"name": "A", "repos": ["x/y", "X/Y"]}]
+        )
+        self.assertEqual(entries[0]["repos"], ["x/y"])
+        self.assertTrue(any("duplicate repo" in problem for problem in problems))
+
+
+if __name__ == "__main__":
+    unittest.main()
