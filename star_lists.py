@@ -123,7 +123,8 @@ def graphql(query, variables=None, retries=5):
         except Failure as exc:
             last = str(exc)
             if is_transient(last):
-                time.sleep(10 * (attempt + 1))
+                if attempt + 1 < retries:
+                    time.sleep(10 * (attempt + 1))
                 continue
             break
         try:
@@ -132,11 +133,14 @@ def graphql(query, variables=None, retries=5):
             raise Failure(redact(f"unexpected response from gh: {out[:200]}"))
         if data.get("errors"):
             message = json.dumps(data["errors"])
-            if "secondary rate limit" in message.lower() or "rate limit" in message.lower():
-                time.sleep(30 * (attempt + 1))
+            if "rate limit" in message.lower():
+                if attempt + 1 < retries:
+                    time.sleep(30 * (attempt + 1))
                 last = message
                 continue
             raise Failure(redact(message))
+        if data.get("data") is None:
+            raise Failure(redact(f"unexpected response from gh: {out[:200]}"))
         return data["data"]
     if any(token in last.upper() for token in ("INSUFFICIENT_SCOPES", "REQUIRED SCOPES")):
         last += (
@@ -464,11 +468,15 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=Fal
         key = change["repo"]
         repo = stars.get(key)
         if repo is None:
-            failures.append((key, "repository is no longer starred"))
+            message = "repository is no longer starred"
+            failures.append((key, message))
+            print(f"  ! {key}: {message}")
             continue
         missing = [name for name in change["target"] if name not in remote]
         if missing:
-            failures.append((key, f"list not available: {', '.join(missing)}"))
+            message = f"list not available: {', '.join(missing)}"
+            failures.append((key, message))
+            print(f"  ! {key}: {message}")
             continue
         ids = sorted(remote[name]["id"] for name in change["target"])
         try:

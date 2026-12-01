@@ -135,11 +135,24 @@ class GraphqlTest(unittest.TestCase):
         self.assertIsInstance(result, Failure)
         self.assertNotIn(token, str(result))
 
-    def test_exhausts_retries_on_persistent_transient(self):
+    def test_exhausts_retries_with_backoff_and_no_final_sleep(self):
         result, run_mock, sleep_mock = graphql_result([Failure("timed out")] * 10, retries=3)
         self.assertIsInstance(result, Failure)
         self.assertEqual(run_mock.call_count, 3)
-        self.assertEqual(sleep_mock.call_count, 3)
+        self.assertEqual([call.args[0] for call in sleep_mock.call_args_list], [10, 20])
+
+    def test_secondary_rate_limit_backoff_escalates(self):
+        result, _, sleep_mock = graphql_result(
+            ['{"errors": [{"message": "secondary rate limit"}]}'] * 3, retries=3
+        )
+        self.assertIsInstance(result, Failure)
+        self.assertEqual([call.args[0] for call in sleep_mock.call_args_list], [30, 60])
+
+    def test_response_without_data_is_a_failure(self):
+        for payload in ('{"errors": []}', '{"data": null}', '{"other": 1}'):
+            result, _, _ = graphql_result([payload])
+            self.assertIsInstance(result, Failure, payload)
+            self.assertIn("unexpected response", str(result), payload)
 
     def test_invalid_json_is_reported(self):
         result, _, _ = graphql_result(["not json at all"])
@@ -180,6 +193,14 @@ class FetchStarsTest(unittest.TestCase):
             with self.assertRaises(Failure) as ctx:
                 fetch_stars()
         self.assertIn("unexpected star payload", str(ctx.exception))
+
+    def test_non_timeout_failure_is_not_retried(self):
+        with patch(
+            "star_lists.run", side_effect=Failure("HTTP 401: Bad credentials")
+        ) as run_mock:
+            with self.assertRaises(Failure):
+                fetch_stars()
+        self.assertEqual(run_mock.call_count, 1)
 
 
 class FetchListsTest(unittest.TestCase):
