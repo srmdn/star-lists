@@ -1,10 +1,18 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from star_lists import ConfigFailure, compute_changes, normalise
+from star_lists import (
+    ConfigFailure,
+    Failure,
+    compute_changes,
+    load_config,
+    normalise,
+    redact,
+)
 
 
 def stars(*names):
@@ -175,6 +183,33 @@ class NormaliseTest(unittest.TestCase):
         )
         self.assertEqual(entries[0]["repos"], ["x/y"])
         self.assertTrue(any("duplicate repo" in problem for problem in problems))
+
+
+class RedactTest(unittest.TestCase):
+    def test_hides_authorization_header(self):
+        out = redact("Authorization: Bearer abc.def.ghi")
+        self.assertNotIn("abc.def.ghi", out)
+        self.assertIn("[REDACTED]", out)
+
+    def test_hides_github_tokens(self):
+        token = "ghp_" + "a" * 30
+        self.assertNotIn(token, redact(f"error {token}"))
+
+    def test_keeps_ordinary_text(self):
+        self.assertEqual(redact("required scopes: user"), "required scopes: user")
+
+
+class LoadConfigTest(unittest.TestCase):
+    def test_rejects_oversized_config(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as fh:
+            fh.write("lists: []\n")
+            fh.write("#" * 1_000_001)
+            path = Path(fh.name)
+        try:
+            with self.assertRaises(Failure):
+                load_config(path)
+        finally:
+            path.unlink()
 
 
 if __name__ == "__main__":

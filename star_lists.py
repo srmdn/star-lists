@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -70,6 +71,15 @@ class ConfigFailure(Failure):
     pass
 
 
+def redact(text):
+    """Strip credential-shaped strings before echoing third-party output."""
+    text = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[REDACTED]", text)
+    text = re.sub(r"(?i)authorization:[^\n]*", "Authorization: [REDACTED]", text)
+    text = re.sub(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b", "[REDACTED]", text)
+    text = re.sub(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b", "[REDACTED]", text)
+    return text
+
+
 def run(cmd, stdin=None, timeout=GH_TIMEOUT):
     try:
         proc = subprocess.run(
@@ -80,7 +90,7 @@ def run(cmd, stdin=None, timeout=GH_TIMEOUT):
     except subprocess.TimeoutExpired:
         raise Failure(f"command timed out after {timeout}s: {' '.join(cmd[:3])}")
     if proc.returncode != 0:
-        raise Failure(proc.stderr.strip() or f"{cmd[0]} failed")
+        raise Failure(redact(proc.stderr.strip()) or f"{cmd[0]} failed")
     return proc.stdout
 
 
@@ -119,14 +129,14 @@ def graphql(query, variables=None, retries=5):
         try:
             data = json.loads(out)
         except json.JSONDecodeError:
-            raise Failure(f"unexpected response from gh: {out[:200]}")
+            raise Failure(redact(f"unexpected response from gh: {out[:200]}"))
         if data.get("errors"):
             message = json.dumps(data["errors"])
             if "secondary rate limit" in message.lower() or "rate limit" in message.lower():
                 time.sleep(30 * (attempt + 1))
                 last = message
                 continue
-            raise Failure(message)
+            raise Failure(redact(message))
         return data["data"]
     if any(token in last.upper() for token in ("INSUFFICIENT_SCOPES", "REQUIRED SCOPES")):
         last += (
@@ -194,6 +204,8 @@ def load_config(path):
         path = Path("categories.yaml")
     if not path.exists():
         raise Failure(f"Config not found: {path}\nCopy categories.example.yml to {path} first.")
+    if path.stat().st_size > 1_000_000:
+        raise Failure(f"Config is larger than 1 MB; refusing to parse {path}.")
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
@@ -403,7 +415,7 @@ def create_lists(items, remote, private, failures):
                 },
             )
             created = data["createUserList"]["list"]
-            print(f"created list: {created['name']}")
+            print(f"created list: {created['name']} ({'private' if private else 'public'})")
         except Failure as exc:
             failures.append((item["name"], str(exc)))
             print(f"  ! could not create {item['name']}: {exc}")
@@ -424,7 +436,8 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=Fal
     if not assume_yes:
         parts = []
         if plan["creates"]:
-            parts.append(f"create {plural(len(plan['creates']), 'list')}")
+            visibility = "private" if private else "public"
+            parts.append(f"create {plural(len(plan['creates']), visibility + ' list')}")
         if plan["changes"]:
             parts.append(f"update {plural(len(plan['changes']), 'repository')}")
         try:
@@ -571,6 +584,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except KeyboardInterrupt:
+        print(
+            "\nInterrupted. Re-run `apply` to continue; partial changes are safe to repeat.",
+            file=sys.stderr,
+        )
+        return 130
     except ConfigFailure as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
