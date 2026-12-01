@@ -115,9 +115,13 @@ a long run is in progress can be overwritten. Avoid editing lists until it ends.
 
 ## Example
 
-[`examples/personal.yml`](examples/personal.yml) is a real taxonomy: 206 starred
+[`examples/personal.yml`](examples/personal.yml) is a real taxonomy: 203 public
 repos across 12 lists, including domain-specific ones such as "Quran & Islamic".
 It is an example of range, not a default.
+
+The example contains public repositories only. If your own `categories.yml`
+references private repositories, keep that file out of Git (it is ignored by
+default).
 
 ## Development
 
