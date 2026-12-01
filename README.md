@@ -32,8 +32,9 @@ From a clone, `python3 star_lists.py` works the same way (needs `pyyaml`).
 
 ## Authenticate
 
-The tool uses your existing `gh` session, so no token is stored anywhere. Creating
-lists requires the `user` scope:
+`star-lists` never sees or stores your token. It uses your existing `gh` session;
+`gh` keeps the credential in your system keyring, or its own config file when no
+keyring is available. Creating lists requires the `user` scope:
 
 ```bash
 gh auth refresh -h github.com -s user
@@ -79,7 +80,8 @@ skipped.
 
 `apply` asks for confirmation first. Use `--yes` for scripts.
 
-Exit codes: `0` success, `1` config or partial failure, `2` environment or API failure.
+Exit codes: `0` success, `1` config or partial failure, `2` environment, API, or
+usage failure.
 
 ## What `apply` changes
 
@@ -130,7 +132,8 @@ a long run is in progress can be overwritten. Avoid editing lists until it ends.
 ## Caveats
 
 - Lists only cover starred repositories. Forks are not supported.
-- Public lists are the default; pass `--private` to create private ones.
+- Public lists are the default. List names and descriptions from your YAML are
+  published verbatim on the list page; pass `--private` to create private ones.
 - GitHub Lists are still a public-preview feature, so the underlying API may change.
 - Each changed repository costs one API call. GitHub allows roughly 80 content
   mutations per minute, so the first run over a few hundred repos takes minutes.
