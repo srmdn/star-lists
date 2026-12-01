@@ -98,6 +98,23 @@ class ComputeChangesTest(unittest.TestCase):
         repos = [change["repo"] for change in plan["changes"]]
         self.assertEqual(len(repos), len(set(repos)))
 
+    def test_public_only_excludes_private(self):
+        star = stars("x")
+        star["x"]["private"] = True
+        plan = compute_changes(
+            lists(("A", ["x"])), star, remote(A=[]), prune=False, public_only=True
+        )
+        self.assertEqual(plan["changes"], [])
+        self.assertEqual(plan["excluded_private"], [("x", ["A"])])
+
+    def test_public_only_prunes_private_from_managed_list(self):
+        star = stars("x")
+        star["x"]["private"] = True
+        plan = compute_changes(
+            lists(("A", [])), star, remote(A=["x"]), prune=True, public_only=True
+        )
+        self.assertEqual(plan["changes"][0]["target"], set())
+
     def test_remote_case_collision_is_config_failure(self):
         with self.assertRaises(ConfigFailure):
             compute_changes(lists(("ai", ["x"])), stars("x"), remote(AI=[]), prune=True)

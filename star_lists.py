@@ -254,7 +254,12 @@ def check_stars(lists, stars):
     unassigned = sorted(
         stars[key]["full_name"] for key in stars if key not in configured
     )
-    return problems, configured, unassigned
+    private = sorted(
+        stars[key]["full_name"]
+        for key in configured
+        if key in stars and stars[key].get("private")
+    )
+    return problems, configured, unassigned, private
 
 
 def desired_membership(lists):
@@ -284,15 +289,22 @@ def check_remote_names(lists, remote):
             )
 
 
-def compute_changes(lists, stars, remote, prune):
+def compute_changes(lists, stars, remote, prune, public_only=False):
     """Build the full desired state per repository.
 
     With --prune, memberships in lists defined by the config are removed.
     Memberships in lists the config does not define are always preserved.
+    With public_only, private repositories are left out of the desired state.
     """
     check_remote_names(lists, remote)
     managed = {item["name"] for item in lists}
     desired = desired_membership(lists)
+
+    excluded_private = []
+    if public_only:
+        for key in sorted(desired):
+            if stars.get(key, {}).get("private"):
+                excluded_private.append((key, sorted(desired.pop(key))))
 
     current = {}
     for name, info in remote.items():
@@ -326,6 +338,7 @@ def compute_changes(lists, stars, remote, prune):
         "creates": created,
         "changes": changes,
         "skipped": skipped,
+        "excluded_private": excluded_private,
         "unassigned": [key for key in stars if key not in desired],
         "added": sum(len(change["add"]) for change in changes),
         "removed": sum(len(change["remove"]) for change in changes),
@@ -342,6 +355,10 @@ def print_plan(plan, prune):
     if plan["skipped"]:
         print(f"Not starred, skipping:  {len(plan['skipped'])}")
         for key, names in plan["skipped"]:
+            print(f"  ! {key} -> {', '.join(names)}")
+    if plan["excluded_private"]:
+        print(f"Private, excluded:      {len(plan['excluded_private'])}")
+        for key, names in plan["excluded_private"]:
             print(f"  ! {key} -> {', '.join(names)}")
     if plan["unassigned"]:
         print(f"Starred but unassigned: {len(plan['unassigned'])}")
@@ -375,8 +392,8 @@ def create_lists(items, remote, private, failures):
         time.sleep(MUTATION_DELAY)
 
 
-def apply_plan(lists, stars, remote, private, prune, assume_yes):
-    plan = compute_changes(lists, stars, remote, prune)
+def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=False):
+    plan = compute_changes(lists, stars, remote, prune, public_only)
     total = len(plan["creates"]) + len(plan["changes"])
     if total == 0:
         print("Already up to date.")
@@ -404,7 +421,7 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes):
         # Re-read memberships after creates so the rest of the run starts from
         # fresh state. GitHub Lists has no per-repository membership query.
         remote = fetch_lists()
-        plan = compute_changes(lists, stars, remote, prune)
+        plan = compute_changes(lists, stars, remote, prune, public_only)
         if plan["changes"]:
             print(f"\nApplying {len(plan['changes'])} repository updates.")
 
@@ -444,7 +461,7 @@ def plural(count, word):
 def cmd_check(args):
     stars = fetch_stars()
     lists, problems = normalise(load_config(args.config))
-    star_problems, configured, unassigned = check_stars(lists, stars)
+    star_problems, configured, unassigned, private = check_stars(lists, stars)
     problems += star_problems
     print(f"Stars:       {len(stars)}")
     print(f"Configured:  {plural(len(configured), 'repo')} in {plural(len(lists), 'list')}")
@@ -453,6 +470,12 @@ def cmd_check(args):
         print(f"  {stars[repo.lower()]['full_name']}")
     if len(unassigned) > 20:
         print(f"  ... and {len(unassigned) - 20} more")
+    if private:
+        print(f"Private:     {len(private)} in config (names live in your YAML; do not commit it)")
+        for repo in private[:10]:
+            print(f"  {repo}")
+        if len(private) > 10:
+            print(f"  ... and {len(private) - 10} more")
     if problems:
         print(f"\nProblems ({len(problems)}):")
         for problem in problems:
@@ -470,7 +493,7 @@ def cmd_plan(args):
             print(f"  - {problem}")
         return 1
     remote = fetch_lists()
-    print_plan(compute_changes(lists, stars, remote, args.prune), args.prune)
+    print_plan(compute_changes(lists, stars, remote, args.prune, args.public_only), args.prune)
     return 0
 
 
@@ -483,7 +506,9 @@ def cmd_apply(args):
             print(f"  - {problem}")
         return 1
     remote = fetch_lists()
-    return apply_plan(lists, stars, remote, args.private, args.prune, args.yes)
+    return apply_plan(
+        lists, stars, remote, args.private, args.prune, args.yes, args.public_only
+    )
 
 
 def main(argv=None):
@@ -512,11 +537,13 @@ def main(argv=None):
 
     plan = sub.add_parser("plan", parents=[common], help="show what would change")
     plan.add_argument("--prune", action="store_true", help="also remove memberships")
+    plan.add_argument("--public-only", action="store_true", help="skip private repositories")
     plan.set_defaults(func=cmd_plan)
 
     apply = sub.add_parser("apply", parents=[common], help="create lists and assign repositories")
     apply.add_argument("--prune", action="store_true", help="also remove memberships")
     apply.add_argument("--private", action="store_true", help="create private lists")
+    apply.add_argument("--public-only", action="store_true", help="skip private repositories")
     apply.add_argument("--yes", action="store_true", help="skip confirmation")
     apply.set_defaults(func=cmd_apply)
 
