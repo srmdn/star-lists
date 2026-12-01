@@ -71,6 +71,9 @@ star-lists plan      # show what would be created or changed, no mutations
 star-lists apply     # create missing lists and assign repositories
 ```
 
+`--public-only` leaves private repositories out of `plan` and `apply`. With
+`--prune` it also removes them from the lists this file defines.
+
 `apply` asks for confirmation first. Use `--yes` for scripts.
 
 Exit codes: `0` success, `1` config or partial failure, `2` environment or API failure.
@@ -93,6 +96,18 @@ from an existing list only by letter case is refused rather than duplicated.
 
 Repositories that are not starred (or were deleted upstream) are skipped with a
 warning; `check` fails on them, `apply` does not.
+
+## Privacy
+
+The tool reads every starred repository, including private ones, because that is
+what the GitHub API returns to you.
+
+- Private repositories added to a public list stay hidden from people who cannot
+  read the repository. GitHub enforces that; the list page does not render them.
+- Their names do live in `categories.yml`. Keep that file out of Git and out of
+  shared folders. It is ignored by default in this repository.
+- `check` reports how many configured repositories are private. Use
+  `--public-only` to exclude them from `plan` and `apply`.
 
 ## Safety
 
