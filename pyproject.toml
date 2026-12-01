@@ -1,7 +1,7 @@
 [project]
 name = "star-lists"
 version = "0.1.0"
-description = "Apply a YAML taxonomy to native GitHub star Lists. No AI, no guessing."
+description = "Apply a YAML taxonomy to native GitHub star Lists. Deterministic, no model calls."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
