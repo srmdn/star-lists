@@ -66,15 +66,19 @@ class Failure(RuntimeError):
     pass
 
 
-def run(cmd, stdin=None):
+class ConfigFailure(Failure):
+    pass
+
+
+def run(cmd, stdin=None, timeout=GH_TIMEOUT):
     try:
         proc = subprocess.run(
-            cmd, input=stdin, capture_output=True, text=True, timeout=GH_TIMEOUT
+            cmd, input=stdin, capture_output=True, text=True, timeout=timeout
         )
     except FileNotFoundError:
         raise Failure("GitHub CLI not found. Install gh: https://cli.github.com")
     except subprocess.TimeoutExpired:
-        raise Failure(f"command timed out after {GH_TIMEOUT}s: {' '.join(cmd[:3])}")
+        raise Failure(f"command timed out after {timeout}s: {' '.join(cmd[:3])}")
     if proc.returncode != 0:
         raise Failure(proc.stderr.strip() or f"{cmd[0]} failed")
     return proc.stdout
@@ -94,7 +98,8 @@ def is_transient(message):
             "broken pipe",
             "tls handshake",
             "rate limit",
-            "429",
+            "http 429",
+            "too many requests",
         )
     )
 
@@ -132,7 +137,13 @@ def graphql(query, variables=None, retries=5):
 
 
 def fetch_stars():
-    out = run(["gh", "api", "user/starred?per_page=100", "--paginate", "-q", ".[]"])
+    cmd = ["gh", "api", "user/starred?per_page=100", "--paginate", "-q", ".[]"]
+    try:
+        out = run(cmd, timeout=300)
+    except Failure as exc:
+        if "timed out" not in str(exc).lower():
+            raise
+        out = run(cmd, timeout=300)
     repos = {}
     for line in out.splitlines():
         line = line.strip()
@@ -161,7 +172,11 @@ def fetch_lists():
                 if not node:
                     raise Failure(f"list disappeared while reading it: {item['name']}")
                 items = node["items"]
-                members.update(entry["nameWithOwner"] for entry in items["nodes"])
+                members.update(
+                    entry["nameWithOwner"]
+                    for entry in items["nodes"]
+                    if entry.get("nameWithOwner")
+                )
                 if not items["pageInfo"]["hasNextPage"]:
                     break
                 item_cursor = items["pageInfo"]["endCursor"]
@@ -203,10 +218,10 @@ def normalise(config):
         if not name:
             problems.append(f"list #{index} has no name")
             continue
-        if name in seen_names:
-            problems.append(f"duplicate list name: {name}")
+        if name.lower() in seen_names:
+            problems.append(f"duplicate list name (case-insensitive): {name}")
             continue
-        seen_names.add(name)
+        seen_names.add(name.lower())
         if not isinstance(repos, list) or not repos:
             problems.append(f"list '{name}' has no repos")
             continue
@@ -263,7 +278,7 @@ def check_remote_names(lists, remote):
     for item in lists:
         matches = by_lower.get(item["name"].lower(), [])
         if matches and item["name"] not in matches:
-            raise Failure(
+            raise ConfigFailure(
                 f"list '{item['name']}' already exists as '{matches[0]}'; "
                 "use the exact name or rename the list on GitHub"
             )
@@ -290,8 +305,8 @@ def compute_changes(lists, stars, remote, prune):
         want = desired.get(key, set())
         have = current.get(key, set())
         if key not in stars:
-            if want:
-                skipped.append((key, sorted(want)))
+            if want or have:
+                skipped.append((key, sorted(want | have)))
             continue
         if not want and not have:
             continue
@@ -353,7 +368,6 @@ def create_lists(items, remote, private, failures):
                 },
             )
             created = data["createUserList"]["list"]
-            remote[created["name"]] = {"id": created["id"], "members": set()}
             print(f"created list: {created['name']}")
         except Failure as exc:
             failures.append((item["name"], str(exc)))
@@ -370,8 +384,13 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes):
 
     print_plan(plan, prune)
     if not assume_yes:
+        parts = []
+        if plan["creates"]:
+            parts.append(f"create {plural(len(plan['creates']), 'list')}")
+        if plan["changes"]:
+            parts.append(f"update {plural(len(plan['changes']), 'repository')}")
         try:
-            answer = input(f"\nApply {total} changes? [y/N] ").strip().lower()
+            answer = input(f"\n{' and '.join(parts)}? [y/N] ").strip().lower()
         except EOFError:
             print("\nNo input available. Use --yes to run non-interactively.")
             return 1
@@ -504,6 +523,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.func(args)
+    except ConfigFailure as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     except Failure as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
