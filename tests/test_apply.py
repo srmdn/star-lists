@@ -110,37 +110,36 @@ class ApplyPlanTest(unittest.TestCase):
         self.assertIn("list not available: Ghost", out)
         gql.assert_not_called()
 
-    def test_creates_then_refetches_lists_before_assigning(self):
+    def test_creates_and_uses_the_returned_list_id(self):
         calls = []
 
         def fake_graphql(query, variables=None, retries=5):
             calls.append((query, variables))
             if query == CREATE_LIST:
-                return {"createUserList": {"list": {"name": "A", "id": "A"}}}
+                return {"createUserList": {"list": {"name": "A", "id": "L-new"}}}
             return {}
 
         with patch("star_lists.graphql", side_effect=fake_graphql), patch(
-            "star_lists.fetch_lists",
-            return_value={"A": {"id": "A", "members": set()}},
+            "star_lists.fetch_lists"
         ) as refetch, patch("star_lists.time.sleep"):
             code, out = capture(
                 apply_plan, lists(("A", ["x"])), stars("x"), {}, False, True, True
             )
         self.assertEqual(code, 0)
-        refetch.assert_called_once()
+        refetch.assert_not_called()
         self.assertEqual([query for query, _ in calls], [CREATE_LIST, SET_LISTS])
-        self.assertEqual(calls[1][1], {"item": "x", "lists": ["A"]})
+        self.assertEqual(calls[1][1], {"item": "x", "lists": ["L-new"]})
         self.assertIn("created list: A (public)", out)
 
-    def test_failed_create_still_assigns_remaining_changes(self):
+    def test_failed_create_reports_missing_list(self):
         def fake_graphql(query, variables=None, retries=5):
             if query == CREATE_LIST:
                 raise Failure("name already taken")
             return {}
 
         with patch("star_lists.graphql", side_effect=fake_graphql), patch(
-            "star_lists.fetch_lists", return_value={}
-        ), patch("star_lists.time.sleep"):
+            "star_lists.time.sleep"
+        ):
             code, out = capture(
                 apply_plan, lists(("A", ["x"])), stars("x"), {}, False, True, True
             )

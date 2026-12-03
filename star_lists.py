@@ -56,7 +56,14 @@ query($cursor: String) {
   viewer {
     lists(first: 100, after: $cursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { id name }
+      nodes {
+        id
+        name
+        items(first: 100) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ... on Repository { nameWithOwner } }
+        }
+      }
     }
   }
 }
@@ -179,8 +186,15 @@ def fetch_lists():
         block = data["viewer"]["lists"]
         for item in block["nodes"]:
             members = set()
-            item_cursor = None
-            while True:
+            items = item["items"]
+            members.update(
+                entry["nameWithOwner"]
+                for entry in items["nodes"]
+                if entry.get("nameWithOwner")
+            )
+            item_cursor = items["pageInfo"]["endCursor"]
+            # Only lists with more than 100 items need the follow-up query.
+            while items["pageInfo"]["hasNextPage"]:
                 page = graphql(LIST_ITEMS, {"id": item["id"], "cursor": item_cursor})
                 node = page.get("node")
                 if not node:
@@ -191,8 +205,6 @@ def fetch_lists():
                     for entry in items["nodes"]
                     if entry.get("nameWithOwner")
                 )
-                if not items["pageInfo"]["hasNextPage"]:
-                    break
                 item_cursor = items["pageInfo"]["endCursor"]
             if item["name"] in result:
                 raise Failure(f"duplicate list name on GitHub: {item['name']}")
@@ -407,7 +419,9 @@ def print_plan(plan, prune):
             print(f"  {change['repo']}  {'  '.join(parts)}")
 
 
-def create_lists(items, remote, private, failures):
+def create_lists(items, private, failures):
+    """Create lists and return the (name, id) pairs the API handed back."""
+    created = []
     for item in items:
         try:
             data = graphql(
@@ -418,12 +432,14 @@ def create_lists(items, remote, private, failures):
                     "private": private,
                 },
             )
-            created = data["createUserList"]["list"]
-            print(f"created list: {created['name']} ({'private' if private else 'public'})")
+            result = data["createUserList"]["list"]
+            created.append((result["name"], result["id"]))
+            print(f"created list: {result['name']} ({'private' if private else 'public'})")
         except Failure as exc:
             failures.append((item["name"], str(exc)))
             print(f"  ! could not create {item['name']}: {exc}")
         time.sleep(MUTATION_DELAY)
+    return created
 
 
 def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=False):
@@ -455,10 +471,11 @@ def apply_plan(lists, stars, remote, private, prune, assume_yes, public_only=Fal
 
     failures = []
     if plan["creates"]:
-        create_lists(plan["creates"], remote, private, failures)
-        # Re-read memberships after creates so the rest of the run starts from
-        # fresh state. GitHub Lists has no per-repository membership query.
-        remote = fetch_lists()
+        created = create_lists(plan["creates"], private, failures)
+        # A freshly created list is empty, so no re-read is needed: merge it in
+        # and recompute. GitHub Lists has no per-repository membership query.
+        for name, list_id in created:
+            remote[name] = {"id": list_id, "members": set()}
         plan = compute_changes(lists, stars, remote, prune, public_only)
         if plan["changes"]:
             print(f"\nApplying {len(plan['changes'])} repository updates.")

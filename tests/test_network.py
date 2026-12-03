@@ -204,12 +204,29 @@ class FetchStarsTest(unittest.TestCase):
 
 
 class FetchListsTest(unittest.TestCase):
-    def fake(self, list_pages, item_pages):
+    def fake(self, list_pages, item_pages, calls=None):
         def fake_graphql(query, variables=None, retries=5):
+            if calls is not None:
+                calls.append((query, variables))
             cursor = (variables or {}).get("cursor")
             if query == LISTS:
                 index = 0 if cursor is None else int(cursor)
-                page = list_pages[index]
+                nodes = []
+                for entry in list_pages[index]:
+                    pages = item_pages[entry["id"]]
+                    nodes.append(
+                        {
+                            "id": entry["id"],
+                            "name": entry["name"],
+                            "items": {
+                                "pageInfo": {
+                                    "hasNextPage": len(pages) > 1,
+                                    "endCursor": "1" if len(pages) > 1 else None,
+                                },
+                                "nodes": pages[0],
+                            },
+                        }
+                    )
                 return {
                     "viewer": {
                         "lists": {
@@ -217,14 +234,13 @@ class FetchListsTest(unittest.TestCase):
                                 "hasNextPage": index + 1 < len(list_pages),
                                 "endCursor": str(index + 1),
                             },
-                            "nodes": page,
+                            "nodes": nodes,
                         }
                     }
                 }
             if query == LIST_ITEMS:
-                list_id = variables["id"]
+                pages = item_pages[variables["id"]]
                 index = 0 if cursor is None else int(cursor)
-                pages = item_pages[list_id]
                 page = pages[index]
                 return {
                     "node": {
@@ -241,7 +257,19 @@ class FetchListsTest(unittest.TestCase):
 
         return fake_graphql
 
-    def test_paginates_lists_and_items(self):
+    def test_nested_items_need_no_follow_up_query(self):
+        calls = []
+        fake = self.fake(
+            list_pages=[[{"id": "L1", "name": "Tools"}]],
+            item_pages={"L1": [[{"nameWithOwner": "a/b"}, {}, {"nameWithOwner": "c/d"}]]},
+            calls=calls,
+        )
+        with patch("star_lists.graphql", side_effect=fake):
+            lists = fetch_lists()
+        self.assertEqual(lists["Tools"]["members"], {"a/b", "c/d"})
+        self.assertEqual([query for query, _ in calls], [LISTS])
+
+    def test_paginates_list_pages_and_falls_back_for_large_lists(self):
         fake = self.fake(
             list_pages=[[{"id": "L1", "name": "Tools"}], [{"id": "L2", "name": "Web"}]],
             item_pages={
@@ -254,6 +282,18 @@ class FetchListsTest(unittest.TestCase):
         self.assertEqual(lists["Tools"]["id"], "L1")
         self.assertEqual(lists["Tools"]["members"], {"a/b", "c/d"})
         self.assertEqual(lists["Web"]["members"], {"e/f"})
+
+    def test_follow_up_query_reuses_the_nested_cursor(self):
+        calls = []
+        fake = self.fake(
+            list_pages=[[{"id": "L1", "name": "Tools"}]],
+            item_pages={"L1": [[{"nameWithOwner": "a/b"}], [{"nameWithOwner": "c/d"}]]},
+            calls=calls,
+        )
+        with patch("star_lists.graphql", side_effect=fake):
+            fetch_lists()
+        follow_up = [variables for query, variables in calls if query == LIST_ITEMS]
+        self.assertEqual(follow_up, [{"id": "L1", "cursor": "1"}])
 
     def test_duplicate_list_name_is_a_failure(self):
         fake = self.fake(
@@ -272,7 +312,19 @@ class FetchListsTest(unittest.TestCase):
                     "viewer": {
                         "lists": {
                             "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [{"id": "L1", "name": "Tools"}],
+                            "nodes": [
+                                {
+                                    "id": "L1",
+                                    "name": "Tools",
+                                    "items": {
+                                        "pageInfo": {
+                                            "hasNextPage": True,
+                                            "endCursor": "1",
+                                        },
+                                        "nodes": [{"nameWithOwner": "a/b"}],
+                                    },
+                                }
+                            ],
                         }
                     }
                 }
